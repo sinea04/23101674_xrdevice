@@ -1,0 +1,71 @@
+using UnityEngine;
+using UnityEngine.Events;
+
+public class PunchingBag : MonoBehaviour
+{
+    [System.Serializable]
+    public struct BagStageData
+    {
+        public string stageName;
+        public double maxHp;
+        public double rewardMoney;
+        public Material bagMaterial; // 단계별 색상/재질 변경용
+    }
+
+    [Header("10단계 샌드백 데이터")]
+    public BagStageData[] stages;
+    public int currentStageIndex = 0;
+
+    private double currentHp;
+    private MeshRenderer meshRenderer;
+
+    public UnityEvent<double, double> onHpChanged; // (현재체력, 최대체력) UI 연결용
+
+    void Start()
+    {
+        meshRenderer = GetComponent<MeshRenderer>();
+        LoadStage(0);
+    }
+
+    public void LoadStage(int index)
+    {
+        currentStageIndex = Mathf.Clamp(index, 0, stages.Length - 1);
+        currentHp = stages[currentStageIndex].maxHp;
+        
+        if (meshRenderer != null && stages[currentStageIndex].bagMaterial != null)
+            meshRenderer.material = stages[currentStageIndex].bagMaterial;
+
+        onHpChanged?.Invoke(currentHp, stages[currentStageIndex].maxHp);
+    }
+
+    public void TakeDamage(double damage, Vector3 hitPoint, Vector3 hitDirection)
+    {
+        currentHp -= damage;
+        
+        // 샌드백 물리 반동 추가 (Rigidbody가 있을 경우)
+        Rigidbody rb = GetComponent<Rigidbody>();
+        if (rb != null)
+        {
+            rb.AddForceAtPosition(hitDirection * 5f, hitPoint, ForceMode.Impulse);
+        }
+
+        if (currentHp <= 0)
+        {
+            currentHp = 0;
+            OnBagDestroyed();
+        }
+
+        onHpChanged?.Invoke(currentHp, stages[currentStageIndex].maxHp);
+    }
+
+    private void OnBagDestroyed()
+    {
+        double reward = stages[currentStageIndex].rewardMoney;
+        if (GameManager.Instance.IsFeverActive) reward *= 1.5; // 피버 골드 보너스
+
+        GameManager.Instance.AddMoney(reward);
+        
+        // 현재 선택된 단계를 즉시 리스폰 (이전 단계 반복 파밍 가능)
+        LoadStage(currentStageIndex);
+    }
+}

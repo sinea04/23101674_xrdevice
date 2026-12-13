@@ -1,0 +1,54 @@
+using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Inputs.Haptics;
+
+public class VRPunchHand : MonoBehaviour
+{
+    [SerializeField] private HapticImpulsePlayer hapticPlayer;
+    [SerializeField] private float minPunchSpeed = 1.2f; // 최소 유효 펀치 속도
+
+    private Vector3 lastPosition;
+    private float lastHitTime;
+
+    void Update()
+    {
+        lastPosition = transform.position;
+    }
+
+    private void OnTriggerEnter(Collider other)
+    {
+        PunchingBag bag = other.GetComponentInParent<PunchingBag>();
+        if (bag == null) return;
+
+        // 1. 주먹 속도 계산
+        float swingSpeed = (transform.position - lastPosition).magnitude / Time.deltaTime;
+        if (swingSpeed < minPunchSpeed) return;
+
+        // 2. 최대 타격 속도(연타 쿨타임) 체크 (피버 중에는 쿨타임 무시)
+        float cooldown = GameManager.Instance.IsFeverActive ? 0.05f : GameManager.Instance.CurrentHitCooldown;
+        if (Time.time - lastHitTime < cooldown) return;
+
+        lastHitTime = Time.time;
+
+        // 3. 속도 비례 배율 (강화된 최대 속도 상한까지 적용)
+        float speedMultiplier = Mathf.Clamp(swingSpeed / 2.0f, 1.0f, GameManager.Instance.MaxSpeedMultiplier);
+
+        // 4. 아드레날린 및 피버 스택 갱신
+        GameManager.Instance.RegisterHit();
+
+        // 5. 최종 데미지 계산 (기본 데미지 * 속도배율 * 아드레날린 * 피버)
+        double finalDamage = GameManager.Instance.CalculateFinalDamage(speedMultiplier);
+
+        // 6. 더블 임팩트(2연타 스킬) 판정
+        int hitCount = (Random.value < GameManager.Instance.DoubleHitChance) ? 2 : 1;
+
+        Vector3 hitDir = (other.transform.position - transform.position).normalized;
+        for (int i = 0; i < hitCount; i++)
+        {
+            bag.TakeDamage(finalDamage, transform.position, hitDir);
+        }
+
+        // 진동 피드백
+        if (hapticPlayer != null)
+            hapticPlayer.SendHapticImpulse(hitCount == 2 ? 0.9f : 0.5f, 0.1f);
+    }
+}
